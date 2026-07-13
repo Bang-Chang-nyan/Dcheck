@@ -1,0 +1,705 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Excel差分比較・ハイライト生成ツール</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.3.0/exceljs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jsdiff/5.1.0/diff.min.js"></script>
+<style>
+  :root{
+    --paper:#ffffff;
+    --paper-sub:#fafafa;
+    --line:#e2e0da;
+    --ink:#15171c;
+    --ink-soft:#5b5f68;
+    --blue:#173d73;
+    --blue-deep:#0f2a52;
+    --blue-bg:#eaf1fb;
+    --gold:#9c7a24;
+    --gold-deep:#7a5e19;
+    --gold-bg:#faf3d9;
+    --gold-line:#dfc686;
+    --ok:#2f6b46;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:var(--paper);
+    color:var(--ink);
+    font-family:"Hiragino Sans","Yu Gothic",-apple-system,"Segoe UI",sans-serif;
+    min-height:100vh;
+    padding:0 0 80px;
+  }
+  .wrap{max-width:980px;margin:0 auto;padding:0 28px;}
+
+  header.top{
+    padding:48px 28px 26px;
+    max-width:980px;margin:0 auto;
+    border-bottom:3px solid var(--ink);
+    display:flex; justify-content:space-between; align-items:flex-end; gap:24px;
+  }
+  .eyebrow{
+    font-size:12px; letter-spacing:.18em; color:var(--gold);
+    font-weight:700; margin:0 0 10px;
+  }
+  h1{
+    font-size:30px; margin:0; line-height:1.35;
+    font-weight:800; letter-spacing:.02em;
+  }
+  .sub{color:var(--ink-soft); font-size:14px; margin-top:8px; max-width:560px;}
+  .mark{
+    flex:0 0 auto; width:76px;height:76px;border-radius:50%;
+    border:3px solid var(--blue); color:var(--blue);
+    display:flex;align-items:center;justify-content:center;
+    font-size:13px; font-weight:800; letter-spacing:.06em;
+    transform:rotate(-6deg); text-align:center; line-height:1.3;
+  }
+
+  section{max-width:980px;margin:0 auto;padding:36px 28px 0;}
+  .step-label{display:flex; align-items:center; gap:10px; margin-bottom:16px;}
+  .step-num{
+    font-family:Georgia,serif; font-size:13px; color:#fff;
+    background:var(--blue); width:26px;height:26px;border-radius:50%;
+    display:flex;align-items:center;justify-content:center; flex:0 0 auto;
+  }
+  .step-title{font-size:16px; font-weight:700;}
+
+  .card{
+    background:#fff; border:1px solid var(--line);
+    box-shadow:3px 3px 0 var(--line);
+    padding:22px 24px;
+  }
+
+  .dropgrid{display:grid; grid-template-columns:1fr 1fr; gap:16px;}
+  @media (max-width:640px){ .dropgrid{grid-template-columns:1fr;} }
+  .drop{
+    border:2px dashed #c7c2b4; padding:26px 16px; text-align:center; background:var(--paper-sub);
+    cursor:pointer; transition:border-color .15s, background .15s; position:relative;
+  }
+  .drop.drag{border-color:var(--blue); background:var(--blue-bg);}
+  .drop.filled{border-style:solid; border-color:var(--ok); background:#f2f7f4;}
+  .drop .tag{font-size:11.5px; letter-spacing:.08em; color:var(--ink-soft); font-weight:700; margin-bottom:8px;}
+  .drop .fname{font-size:13px; color:var(--ink); word-break:break-all;}
+  .drop .hint{font-size:12px; color:#9a9686; margin-top:4px;}
+  .drop input{display:none;}
+  .drop .clearx{
+    position:absolute; top:8px; right:10px; width:22px; height:22px;
+    border-radius:50%; border:1.5px solid var(--ink-soft); background:#fff;
+    color:var(--ink-soft); font-size:13px; line-height:1; cursor:pointer;
+    display:none; align-items:center; justify-content:center;
+  }
+  .drop.filled .clearx{display:flex;}
+  .drop .clearx:hover{border-color:var(--gold); color:var(--gold-deep);}
+
+  .note{
+    font-size:12.5px; color:var(--ink-soft); margin-top:14px; line-height:1.75;
+    border-left:3px solid var(--gold-line); padding-left:10px;
+  }
+
+  .btn{
+    appearance:none; border:none; cursor:pointer;
+    background:var(--blue); color:#fff; font-weight:700; font-size:14.5px;
+    padding:13px 26px; letter-spacing:.03em;
+    transition:background .15s, transform .1s;
+  }
+  .btn:hover{background:var(--blue-deep);}
+  .btn:active{transform:translateY(1px);}
+  .btn:disabled{background:#bcbcbc; cursor:not-allowed;}
+  .btn.ghost{background:transparent; color:var(--blue); border:1.5px solid var(--blue);}
+  .btn.ghost:hover{background:var(--blue-bg);}
+  .btn.gold{background:var(--gold);}
+  .btn.gold:hover{background:var(--gold-deep);}
+
+  .actions{margin-top:20px; display:flex; gap:12px; align-items:center; flex-wrap:wrap;}
+  .status{font-size:13px; color:var(--ink-soft);}
+  .status.err{color:var(--gold-deep); font-weight:700; display:block; line-height:1.7; max-width:640px; margin-top:6px;}
+  .status.ok{color:var(--ok); font-weight:700;}
+
+  .result-head{display:flex; justify-content:space-between; align-items:baseline; margin-bottom:14px; flex-wrap:wrap; gap:10px;}
+  .badges{display:flex; gap:8px; flex-wrap:wrap;}
+  .count-badge{font-size:12.5px; padding:4px 11px; font-weight:700; color:#fff;}
+  .count-badge.total{background:var(--ink);}
+  .count-badge.changed{background:var(--blue);}
+  .count-badge.added{background:var(--ok);}
+  .count-badge.removed{background:var(--gold); color:#2a2005;}
+
+  .sheetnote{
+    border:1px solid var(--line); border-left:4px solid var(--blue);
+    background:var(--blue-bg); padding:10px 14px; font-size:13px; margin-bottom:10px;
+  }
+  .sheetnote.removed{border-left-color:var(--gold); background:var(--gold-bg);}
+
+  .change{
+    border:1px solid var(--line); background:#fff; margin-bottom:16px;
+    box-shadow:3px 3px 0 var(--line);
+  }
+  .change-head{
+    display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;
+    background:var(--ink); color:#fff; padding:8px 14px; font-size:12.5px; font-weight:700; letter-spacing:.03em;
+  }
+  .badge{font-size:11px; padding:2px 9px; font-weight:700; letter-spacing:.02em;}
+  .badge.changed{background:var(--blue);}
+  .badge.added{background:var(--ok);}
+  .badge.removed{background:var(--gold); color:#2a2005;}
+
+  .change-body{display:grid; grid-template-columns:1fr 1fr;}
+  @media (max-width:720px){ .change-body{grid-template-columns:1fr;} }
+  .col{padding:14px 16px; font-size:13px; line-height:1.85; white-space:pre-wrap; word-break:break-word; min-height:24px;}
+  .col.before{border-right:1px solid var(--line); background:var(--paper-sub);}
+  .col.after{background:#fff;}
+  .colcap{font-size:11px; font-weight:700; color:var(--ink-soft); margin-bottom:8px; letter-spacing:.08em;}
+  .ins{background:var(--blue-bg); color:var(--blue-deep); text-decoration:underline; text-decoration-thickness:1.5px; font-weight:600;}
+  .del{background:var(--gold-bg); color:var(--gold-deep); text-decoration:line-through;}
+
+  .legend{display:flex; gap:18px; font-size:12px; color:var(--ink-soft); margin:14px 0 0; flex-wrap:wrap;}
+  .legend span.swatch{display:inline-block; width:22px; height:12px; vertical-align:-2px; margin-right:5px;}
+
+  textarea#textOutput{
+    width:100%; min-height:220px; padding:12px; border:1px solid var(--line); background:var(--paper-sub);
+    font-family:"SF Mono",Consolas,Menlo,monospace; font-size:12.5px; line-height:1.7; resize:vertical;
+  }
+
+  footer{
+    max-width:980px; margin:60px auto 0; padding:20px 28px; border-top:1px solid var(--line);
+    font-size:12px; color:#9b9686;
+  }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div>
+    <p class="eyebrow">Excel 比較 / 変更ハイライト</p>
+    <h1>Excel差分比較・<br>ハイライト生成ツール</h1>
+    <p class="sub">改定前後の2つのExcelファイルをアップロードするだけで、変更箇所を自動抽出し、テキスト出力とハイライト済みExcelを作成します。</p>
+  </div>
+  <div class="mark">差分<br>検出</div>
+</header>
+
+<section>
+  <div class="step-label"><span class="step-num">1</span><span class="step-title">改定前・改訂後のExcelファイルをアップロード</span></div>
+  <div class="card">
+    <div class="dropgrid">
+      <label class="drop" id="dropOld" for="fileOld">
+        <span class="clearx" id="clearOld" title="クリア">×</span>
+        <div class="tag">改定前 (旧版)</div>
+        <div class="fname" id="nameOld">クリックまたはドラッグ＆ドロップ</div>
+        <div class="hint">.xlsx のみ対応</div>
+        <input type="file" id="fileOld" accept=".xlsx">
+      </label>
+      <label class="drop" id="dropNew" for="fileNew">
+        <span class="clearx" id="clearNew" title="クリア">×</span>
+        <div class="tag">改訂後 (新版)</div>
+        <div class="fname" id="nameNew">クリックまたはドラッグ＆ドロップ</div>
+        <div class="hint">.xlsx のみ対応</div>
+        <input type="file" id="fileNew" accept=".xlsx">
+      </label>
+    </div>
+    <p class="note">
+      ※ 同名シート内を行単位で対応付けてから比較するため、途中に行が挿入・削除されても、内容が変わっていない行を誤って「変更」と検出しません。<br>
+      ※ 列の挿入・削除には対応していません（列の位置がずれると、その列以降が「変更」として検出される場合があります）。<br>
+      ※ シートそのものが追加・削除された場合も検出し、追加シートの内容はすべて「追加」としてハイライト対象になります。<br>
+      ※ すべての処理はブラウザ内で完結し、ファイルはサーバーに送信されません。
+    </p>
+    <div class="actions">
+      <button class="btn" id="runBtn" disabled>変更点を検出する</button>
+      <span class="status" id="statusMsg"></span>
+    </div>
+  </div>
+</section>
+
+<section id="resultSection" style="display:none;">
+  <div class="step-label"><span class="step-num">2</span><span class="step-title">検出された変更点</span></div>
+  <div class="card">
+    <div class="result-head">
+      <span class="step-title">概要</span>
+      <div class="badges">
+        <span class="count-badge total" id="badgeTotal">0 件</span>
+        <span class="count-badge changed" id="badgeChanged">変更 0</span>
+        <span class="count-badge added" id="badgeAdded">追加 0</span>
+        <span class="count-badge removed" id="badgeRemoved">削除 0</span>
+      </div>
+    </div>
+    <div id="sheetNotes"></div>
+    <div class="legend">
+      <span><span class="swatch ins">　</span>追加された内容</span>
+      <span><span class="swatch del">　</span>削除された内容</span>
+    </div>
+  </div>
+
+  <div style="margin-top:26px;">
+    <div class="step-label"><span class="step-num">3</span><span class="step-title">テキスト出力</span></div>
+    <div class="card">
+      <textarea id="textOutput" readonly></textarea>
+      <div class="actions">
+        <button class="btn ghost" id="copyTextBtn">テキストをコピー</button>
+        <button class="btn ghost" id="downloadTextBtn">テキストファイル(.txt)をダウンロード</button>
+      </div>
+    </div>
+  </div>
+
+  <div style="margin-top:26px;">
+    <div class="step-label"><span class="step-num">4</span><span class="step-title">変更箇所の詳細</span></div>
+    <div id="changesList"></div>
+  </div>
+
+  <div class="actions" style="margin-top:10px;">
+    <button class="btn gold" id="downloadXlsxBtn">改訂後ファイル（ハイライト付き）をダウンロード</button>
+    <button class="btn ghost" id="resetBtn">別のファイルで新しく比較する</button>
+    <span class="status" id="downloadStatus"></span>
+  </div>
+</section>
+
+<footer>
+  Excel差分比較・ハイライト生成ツール — すべての処理はブラウザ内で完結し、ファイルはサーバーに送信されません。
+</footer>
+
+<script>
+// --- ドロップゾーン共通処理 -------------------------------------------------
+function setupDrop(dropId, inputId, nameId, defaultLabel, onFile, onClear){
+  const drop = document.getElementById(dropId);
+  const input = document.getElementById(inputId);
+  const nameEl = document.getElementById(nameId);
+  input.addEventListener('change', () => { if(input.files[0]) handleFile(input.files[0]); });
+  drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('drag'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('drag'));
+  drop.addEventListener('drop', e => {
+    e.preventDefault(); drop.classList.remove('drag');
+    if(e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+  });
+  function handleFile(f){
+    nameEl.textContent = f.name;
+    drop.classList.add('filled');
+    onFile(f);
+  }
+  function clearIt(){
+    input.value = '';
+    nameEl.textContent = defaultLabel;
+    drop.classList.remove('filled');
+    if(onClear) onClear();
+  }
+  return {clear: clearIt};
+}
+
+const DEFAULT_LABEL = 'クリックまたはドラッグ＆ドロップ';
+let oldFile = null, newFile = null;
+
+const dropOldCtl = setupDrop('dropOld','fileOld','nameOld', DEFAULT_LABEL,
+  f => { oldFile = f; checkReady(); },
+  () => { oldFile = null; checkReady(); });
+const dropNewCtl = setupDrop('dropNew','fileNew','nameNew', DEFAULT_LABEL,
+  f => { newFile = f; checkReady(); },
+  () => { newFile = null; checkReady(); });
+
+document.getElementById('clearOld').addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); dropOldCtl.clear(); });
+document.getElementById('clearNew').addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); dropNewCtl.clear(); });
+
+function checkReady(){
+  document.getElementById('runBtn').disabled = !(oldFile && newFile);
+}
+
+// --- セル値の正規化 -------------------------------------------------
+function normalizeNumber(n){
+  // Excel再計算等による浮動小数点の微小誤差を吸収する
+  if(!Number.isFinite(n)) return String(n);
+  return String(Math.round(n * 1e9) / 1e9);
+}
+function cellDisplayValue(cell){
+  const v = cell.value;
+  if(v === null || v === undefined) return '';
+  if(v instanceof Date){
+    return v.toISOString().slice(0,19).replace('T',' ');
+  }
+  if(typeof v === 'number') return normalizeNumber(v);
+  if(typeof v === 'object'){
+    if(Array.isArray(v.richText)) return v.richText.map(rt => rt.text).join('').trim();
+    if('formula' in v){
+      if(v.result !== undefined && v.result !== null && typeof v.result !== 'object'){
+        return typeof v.result === 'number' ? normalizeNumber(v.result) : String(v.result).trim();
+      }
+      if(v.result && typeof v.result === 'object' && 'error' in v.result){
+        return '#ERROR:' + v.result.error;
+      }
+      return ('=' + v.formula).trim();
+    }
+    if('text' in v) return String(v.text).trim();
+    if('error' in v) return '#ERROR:' + v.error;
+    return JSON.stringify(v);
+  }
+  return String(v).trim();
+}
+
+// --- ワークブック比較（行単位のLCS差分で、行のズレに強い比較を行う） -------------------------------------------------
+const MAX_ROWS = 4000, MAX_COLS = 300;
+
+function buildSheetRows(ws, maxRow, maxCol){
+  const rows = [];
+  for(let r = 1; r <= maxRow; r++){
+    const cells = [], values = [];
+    for(let c = 1; c <= maxCol; c++){
+      const cell = ws.getCell(r, c);
+      values.push(cellDisplayValue(cell));
+      cells.push(cell);
+    }
+    rows.push({rowNumber:r, cells, values, sig: values.join('\u0001')});
+  }
+  return rows;
+}
+
+function diffRowCells(sheetName, oldRow, newRow, changes){
+  const len = Math.max(oldRow.values.length, newRow.values.length);
+  for(let c = 0; c < len; c++){
+    const oldVal = oldRow.values[c] || '';
+    const newVal = newRow.values[c] || '';
+    if(oldVal !== newVal){
+      let type = 'changed';
+      if(!oldVal) type = 'added';
+      else if(!newVal) type = 'removed';
+      const newCell = newRow.cells[c], oldCell = oldRow.cells[c];
+      const addr = (newCell && newCell.address) || (oldCell && oldCell.address) || '';
+      changes.push({sheet:sheetName, address:addr, row:newRow.rowNumber, col:c+1, oldVal, newVal, type});
+    }
+  }
+}
+function recordRowRemoved(sheetName, oldRow, changes){
+  oldRow.values.forEach((val, c) => {
+    if(!val) return;
+    const cell = oldRow.cells[c];
+    changes.push({sheet:sheetName, address:cell ? cell.address : '', row:oldRow.rowNumber, col:c+1, oldVal:val, newVal:'', type:'removed'});
+  });
+}
+function recordRowAdded(sheetName, newRow, changes){
+  newRow.values.forEach((val, c) => {
+    if(!val) return;
+    const cell = newRow.cells[c];
+    changes.push({sheet:sheetName, address:cell ? cell.address : '', row:newRow.rowNumber, col:c+1, oldVal:'', newVal:val, type:'added'});
+  });
+}
+// 行配列同士をLCS差分し、削除直後に追加が続く場合は「行の内容変更」とみなしてセル単位で突き合わせる。
+// これにより、行の挿入・削除で後続の行がズレても、実際には変わっていない行を誤って「変更」扱いしない。
+function diffSheetRows(sheetName, oldRows, newRows, changes){
+  const sigsOld = oldRows.map(r => r.sig);
+  const sigsNew = newRows.map(r => r.sig);
+  const parts = Diff.diffArrays(sigsOld, sigsNew);
+  let oldPtr = 0, newPtr = 0;
+  for(let i = 0; i < parts.length; i++){
+    const part = parts[i];
+    if(!part.added && !part.removed){
+      oldPtr += part.count; newPtr += part.count;
+      continue;
+    }
+    if(part.removed){
+      const removedStart = oldPtr, removedCount = part.count;
+      oldPtr += removedCount;
+      let addedCount = 0, addedStart = newPtr;
+      const nextPart = parts[i+1];
+      if(nextPart && nextPart.added){ addedCount = nextPart.count; }
+      const pairCount = Math.min(removedCount, addedCount);
+      for(let k = 0; k < pairCount; k++){
+        diffRowCells(sheetName, oldRows[removedStart+k], newRows[addedStart+k], changes);
+      }
+      for(let k = pairCount; k < removedCount; k++){
+        recordRowRemoved(sheetName, oldRows[removedStart+k], changes);
+      }
+      if(addedCount > 0){
+        for(let k = pairCount; k < addedCount; k++){
+          recordRowAdded(sheetName, newRows[addedStart+k], changes);
+        }
+        newPtr += addedCount;
+        i++; // 対になったaddedパートを消費済みとしてスキップ
+      }
+      continue;
+    }
+    if(part.added){
+      const addedStart = newPtr, addedCount = part.count;
+      newPtr += addedCount;
+      for(let k = 0; k < addedCount; k++){
+        recordRowAdded(sheetName, newRows[addedStart+k], changes);
+      }
+    }
+  }
+}
+
+function compareWorkbooks(oldWb, newWb){
+  const oldSheets = oldWb.worksheets.map(ws => ws.name);
+  const newSheets = newWb.worksheets.map(ws => ws.name);
+  const allNames = [];
+  oldSheets.forEach(n => { if(!allNames.includes(n)) allNames.push(n); });
+  newSheets.forEach(n => { if(!allNames.includes(n)) allNames.push(n); });
+
+  const changes = [];
+  const sheetNotes = [];
+  let truncated = false;
+
+  for(const name of allNames){
+    const oldWs = oldWb.getWorksheet(name);
+    const newWs = newWb.getWorksheet(name);
+
+    if(oldWs && !newWs){
+      sheetNotes.push({type:'sheet-removed', sheet:name});
+      continue;
+    }
+    if(!oldWs && newWs){
+      sheetNotes.push({type:'sheet-added', sheet:name});
+      newWs.eachRow({includeEmpty:false}, (row, rowNumber) => {
+        row.eachCell({includeEmpty:false}, (cell, colNumber) => {
+          const val = cellDisplayValue(cell);
+          if(val === '') return;
+          changes.push({sheet:name, address:cell.address, row:rowNumber, col:colNumber, oldVal:'', newVal:val, type:'added'});
+        });
+      });
+      continue;
+    }
+
+    let maxRowOld = oldWs.rowCount;
+    let maxRowNew = newWs.rowCount;
+    let maxCol = Math.max(oldWs.columnCount, newWs.columnCount);
+    if(maxRowOld > MAX_ROWS){ maxRowOld = MAX_ROWS; truncated = true; }
+    if(maxRowNew > MAX_ROWS){ maxRowNew = MAX_ROWS; truncated = true; }
+    if(maxCol > MAX_COLS){ maxCol = MAX_COLS; truncated = true; }
+
+    const oldRows = buildSheetRows(oldWs, maxRowOld, maxCol);
+    const newRows = buildSheetRows(newWs, maxRowNew, maxCol);
+    diffSheetRows(name, oldRows, newRows, changes);
+  }
+
+  changes.sort((a,b) => a.sheet.localeCompare(b.sheet, 'ja') || a.row - b.row || a.col - b.col);
+  return {changes, sheetNotes, truncated};
+}
+
+// --- 文字単位の差分ハイライト（表示用） -------------------------------------------------
+function diffRuns(oldText, newText){
+  const parts = Diff.diffChars(oldText, newText);
+  return parts.map(p => ({text:p.value, kind: p.added ? 'insert' : (p.removed ? 'delete' : 'equal')}));
+}
+function runsToHtml(runs){
+  return runs.map(r => {
+    const esc = escHtml(r.text);
+    if(r.kind === 'insert') return `<span class="ins">${esc}</span>`;
+    if(r.kind === 'delete') return `<span class="del">${esc}</span>`;
+    return esc;
+  }).join('');
+}
+function escHtml(s){
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// --- メイン処理 -------------------------------------------------
+let lastResult = null;
+let loadedOldWb = null, loadedNewWb = null;
+
+document.getElementById('runBtn').addEventListener('click', async () => {
+  const statusEl = document.getElementById('statusMsg');
+  statusEl.className = 'status';
+  statusEl.textContent = '解析中...';
+  document.getElementById('runBtn').disabled = true;
+  try{
+    const oldBuf = await oldFile.arrayBuffer();
+    const newBuf = await newFile.arrayBuffer();
+
+    const oldWb = new ExcelJS.Workbook();
+    await oldWb.xlsx.load(oldBuf);
+    const newWb = new ExcelJS.Workbook();
+    await newWb.xlsx.load(newBuf);
+
+    loadedOldWb = oldWb;
+    loadedNewWb = newWb;
+
+    const result = compareWorkbooks(oldWb, newWb);
+    lastResult = result;
+
+    renderResults(result);
+    document.getElementById('resultSection').style.display = 'block';
+    document.getElementById('resultSection').scrollIntoView({behavior:'smooth'});
+
+    statusEl.textContent = `${result.changes.length} 件の変更箇所を検出しました。`;
+    if(result.truncated){
+      statusEl.textContent += '（一部のシートが規模上限を超えたため、範囲を絞って比較しました）';
+    }
+    statusEl.classList.add('ok');
+  }catch(err){
+    console.error(err);
+    statusEl.textContent = 'エラー: ' + err.message + '（.xlsx形式かご確認ください）';
+    statusEl.classList.add('err');
+  }
+  document.getElementById('runBtn').disabled = false;
+});
+
+function typeLabel(type){
+  if(type === 'added') return '追加';
+  if(type === 'removed') return '削除';
+  return '変更';
+}
+
+function renderResults(result){
+  const {changes, sheetNotes} = result;
+
+  const counts = {changed:0, added:0, removed:0};
+  changes.forEach(c => counts[c.type]++);
+  document.getElementById('badgeTotal').textContent = changes.length + ' 件';
+  document.getElementById('badgeChanged').textContent = '変更 ' + counts.changed;
+  document.getElementById('badgeAdded').textContent = '追加 ' + counts.added;
+  document.getElementById('badgeRemoved').textContent = '削除 ' + counts.removed;
+
+  const notesEl = document.getElementById('sheetNotes');
+  notesEl.innerHTML = '';
+  sheetNotes.forEach(n => {
+    const div = document.createElement('div');
+    div.className = 'sheetnote' + (n.type === 'sheet-removed' ? ' removed' : '');
+    div.textContent = n.type === 'sheet-added'
+      ? `◆ シートが追加されました：「${n.sheet}」（シート内の全項目を「追加」としてハイライトします）`
+      : `◆ シートが削除されました：「${n.sheet}」（改訂後ファイルには存在しないためハイライトはできません）`;
+    notesEl.appendChild(div);
+  });
+
+  const list = document.getElementById('changesList');
+  list.innerHTML = '';
+  changes.forEach((item, idx) => {
+    let afterHtml;
+    if(item.type === 'added'){
+      afterHtml = `<span class="ins">${escHtml(item.newVal)}</span>`;
+    } else if(item.type === 'removed'){
+      afterHtml = `<span class="del">${escHtml(item.oldVal)}</span>`;
+    } else {
+      afterHtml = runsToHtml(diffRuns(item.oldVal, item.newVal));
+    }
+
+    const div = document.createElement('div');
+    div.className = 'change';
+    div.innerHTML = `
+      <div class="change-head">
+        <span>変更箇所 ${idx+1} ／ シート「${escHtml(item.sheet)}」 セル ${item.address}</span>
+        <span class="badge ${item.type}">${typeLabel(item.type)}</span>
+      </div>
+      <div class="change-body">
+        <div class="col before"><div class="colcap">変更前</div>${item.oldVal ? escHtml(item.oldVal) : '（空欄／新設）'}</div>
+        <div class="col after"><div class="colcap">変更後</div>${afterHtml || '（空欄／削除）'}</div>
+      </div>
+    `;
+    list.appendChild(div);
+  });
+
+  document.getElementById('textOutput').value = buildTextOutput(result);
+}
+
+function buildTextOutput(result){
+  const {changes, sheetNotes} = result;
+  const now = new Date();
+  const dateStr = now.toLocaleString('ja-JP');
+  const lines = [];
+  lines.push('='.repeat(56));
+  lines.push('Excel差分比較結果');
+  lines.push('比較日時: ' + dateStr);
+  lines.push('改定前ファイル: ' + (oldFile ? oldFile.name : ''));
+  lines.push('改訂後ファイル: ' + (newFile ? newFile.name : ''));
+  lines.push('検出件数: ' + changes.length + ' 件（変更/追加/削除を含む）');
+  lines.push('='.repeat(56));
+  lines.push('');
+
+  if(sheetNotes.length){
+    lines.push('[シートの追加・削除]');
+    sheetNotes.forEach(n => {
+      if(n.type === 'sheet-added') lines.push('・シート追加: ' + n.sheet);
+      else lines.push('・シート削除: ' + n.sheet);
+    });
+    lines.push('');
+  }
+
+  lines.push('[セルの変更箇所] (' + changes.length + ' 件)');
+  lines.push('-'.repeat(56));
+  changes.forEach((item, idx) => {
+    lines.push(`${idx+1}. シート「${item.sheet}」 セル ${item.address} ― ${typeLabel(item.type)}`);
+    if(item.type !== 'added') lines.push('   変更前: ' + (item.oldVal || '（空欄）'));
+    if(item.type !== 'removed') lines.push('   変更後: ' + (item.newVal || '（空欄）'));
+    lines.push('-'.repeat(56));
+  });
+
+  return lines.join('\n');
+}
+
+document.getElementById('copyTextBtn').addEventListener('click', async () => {
+  const ta = document.getElementById('textOutput');
+  try{
+    await navigator.clipboard.writeText(ta.value);
+    const btn = document.getElementById('copyTextBtn');
+    const orig = btn.textContent;
+    btn.textContent = 'コピーしました';
+    setTimeout(() => { btn.textContent = orig; }, 1600);
+  }catch(e){
+    ta.select();
+    document.execCommand('copy');
+  }
+});
+
+document.getElementById('downloadTextBtn').addEventListener('click', () => {
+  const text = document.getElementById('textOutput').value;
+  const blob = new Blob([text], {type:'text/plain;charset=utf-8'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = '変更点一覧.txt';
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+});
+
+// --- ハイライト付きExcel出力 -------------------------------------------------
+document.getElementById('downloadXlsxBtn').addEventListener('click', async () => {
+  const dStatus = document.getElementById('downloadStatus');
+  dStatus.className = 'status';
+  dStatus.textContent = '生成中...';
+  try{
+    if(!lastResult || !loadedNewWb) throw new Error('先に「変更点を検出する」を実行してください。');
+
+    const YELLOW = {argb:'FFFFFF00'};
+    const RED = {argb:'FFFF0000'};
+
+    lastResult.changes.forEach(item => {
+      if(item.type === 'removed') return; // 改訂後ファイルに存在しないためスキップ
+      const ws = loadedNewWb.getWorksheet(item.sheet);
+      if(!ws) return;
+      const cell = ws.getCell(item.address);
+      // ExcelJSは同一書式のセル同士で内部styleオブジェクトを共有していることがあるため、
+      // 先にこのセル専用のstyleコンテナを複製し、他の無関係なセルへ書式変更が伝播しないようにする。
+      cell.style = Object.assign({}, cell.style);
+      const existingFont = cell.font || {};
+      cell.font = Object.assign({}, existingFont, {bold:true, color:RED});
+      cell.fill = {type:'pattern', pattern:'solid', fgColor:YELLOW};
+    });
+
+    const buf = await loadedNewWb.xlsx.writeBuffer();
+    const blob = new Blob([buf], {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    const baseName = newFile.name.replace(/\.xlsx$/i, '');
+    a.download = `${baseName}_変更箇所ハイライト.xlsx`;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+
+    dStatus.textContent = 'ダウンロードしました。';
+    dStatus.classList.add('ok');
+  }catch(err){
+    console.error(err);
+    dStatus.textContent = 'エラー: ' + err.message;
+    dStatus.classList.add('err');
+  }
+});
+
+document.getElementById('resetBtn').addEventListener('click', () => {
+  dropOldCtl.clear();
+  dropNewCtl.clear();
+  document.getElementById('statusMsg').textContent = '';
+  document.getElementById('statusMsg').className = 'status';
+  document.getElementById('downloadStatus').textContent = '';
+  document.getElementById('downloadStatus').className = 'status';
+  lastResult = null; loadedOldWb = null; loadedNewWb = null;
+  document.getElementById('changesList').innerHTML = '';
+  document.getElementById('sheetNotes').innerHTML = '';
+  document.getElementById('textOutput').value = '';
+  document.getElementById('resultSection').style.display = 'none';
+  window.scrollTo({top:0, behavior:'smooth'});
+});
+</script>
+</body>
+</html>
